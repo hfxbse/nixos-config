@@ -4,6 +4,16 @@ in
 {
   single-user = { inherit username; };
 
+  nix.linux-builder = {
+    config.virtualisation.vz.nestedVirtualization = true;
+    supportedFeatures = [
+      "kvm"
+      "benchmark"
+      "big-parallel"
+      "nixos-test"
+    ];
+  };
+
   home-manager = {
     useGlobalPkgs = true;
     useUserPackages = true;
