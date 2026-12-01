@@ -1,6 +1,11 @@
 {
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-unstable";
+    microvm = {
+      url = "github:microvm-nix/microvm.nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     lightpanda = {
       url = "github:crayonnova/lightpanda-nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -22,6 +27,12 @@
       packages = perSystem (
         system: pkgs:
         let
+          aiLib = inputs.nixpkgs.lib.extend (
+            final: prev: {
+              evalAiConfig = import ./lib/evalAiConfig.nix;
+            }
+          );
+
           callPackage' = file: pkgs.callPackage (import file) { };
           pkgs' = (
             import inputs.nixpkgs {
@@ -44,10 +55,20 @@
                 ];
             }
           );
+
+          aiConfig = aiLib.evalAiConfig {
+            lib = aiLib;
+            pkgs = pkgs';
+            microvm = inputs.microvm.nixosModules.microvm;
+            modules = [ { config.llamaRun.package = pkgs.llama-cpp-vulkan; } ];
+          };
         in
         {
+          llama-cpp = aiConfig.config.llamaRun.runScript;
+          opencode = aiConfig.config.opencode.runScript;
+          web-mcp = aiConfig.config.web-mcp.runScript;
+
           neural-pixel = callPackage' ./neural-pixel.nix;
-          opencode = pkgs'.callPackage (import ./opencode.nix) { llama-cpp = pkgs'.llama-cpp-vulkan; };
           sdcpp-webui = callPackage' ./sdcpp-webui.nix;
           stable-diffusion-cpp = pkgs'.stable-diffusion-cpp;
           stable-diffusion-cpp-vulkan = pkgs'.stable-diffusion-cpp-vulkan;
@@ -64,65 +85,5 @@
         // {
           inherit (inputs.self.packages.${prev.stdenv.hostPlatform.system}) sdcpp-webui;
         };
-
-      devShells = perSystem (
-        system: pkgs: {
-          ai = pkgs.mkShell {
-            packages = with pkgs; [
-              inputs.self.packages.${system}.stable-diffusion-cpp-vulkan
-              llama-cpp-vulkan
-              mcp-searxng
-              openssl
-              searxng
-            ];
-
-            shellHook =
-              let
-                mkEnvVars = env: inputs.nixpkgs.lib.mapAttrsToList (key: value: "${key}='${toString value}'") env;
-                restartExec =
-                  {
-                    cmd,
-                    env ? { },
-                  }:
-                  ''
-                    pkill -f '${cmd}' || true
-                    ${builtins.concatStringsSep " " (mkEnvVars env)} nohup ${cmd} > $LOG 2>&1 &
-                  '';
-              in
-              ''
-                export LOG=$(mktemp)
-                export SEARXNG_SETTINGS_PATH=$(mktemp)
-
-                echo "Writing server logs to $LOG"
-                echo "SearXNG settings path: $SEARXNG_SETTINGS_PATH"
-
-                cat > $SEARXNG_SETTINGS_PATH << EOF
-                  use_default_settings: true
-                  server:
-                    secret_key: "$(openssl rand -base64 32)"
-                    bind_address: "localhost"
-                    port: 8088
-                  search:
-                    formats:
-                      - html
-                      - json
-                EOF
-
-                ${restartExec {
-                  cmd = "searxng-run";
-                }}
-
-                ${restartExec {
-                  cmd = "mcp-searxng";
-                  env = {
-                    SEARXNG_URL = "http://localhost:8088";
-                    MCP_HTTP_PORT = 8089;
-                    MCP_HTTP_ALLOWED_ORIGINS = "http://localhost:8080";
-                  };
-                }}
-              '';
-          };
-        }
-      );
     };
 }
