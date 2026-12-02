@@ -118,6 +118,22 @@
         "type": "github"
       }
     },
+    "facter-ipu6-fix": {
+      "locked": {
+        "lastModified": 1783455151,
+        "narHash": "sha256-85acnwkkWwxID3IclUHPx8hoLqhN8+ck+HECH0ObTWs=",
+        "owner": "hfxbse",
+        "repo": "nixpkgs",
+        "rev": "d41b8a61516b0762153ffc3f006329c1fed16ce9",
+        "type": "github"
+      },
+      "original": {
+        "owner": "hfxbse",
+        "ref": "ipu6-warning-update",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "flake-compat": {
       "locked": {
         "lastModified": 1767039857,
@@ -640,6 +656,7 @@
         "ci": "ci",
         "desktop": "desktop",
         "development": "development",
+        "facter-ipu6-fix": "facter-ipu6-fix",
         "flake-compat": "flake-compat",
         "gaming": "gaming",
         "nix": "nix",

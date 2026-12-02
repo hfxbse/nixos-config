@@ -38,6 +38,8 @@
     gaming.url = "./modules/gaming";
     shell.url = "./modules/shell";
 
+    facter-ipu6-fix.url = "github:hfxbse/nixpkgs?ref=ipu6-warning-update";
+
     flake-compat.url = "github:edolstra/flake-compat";
   };
 
@@ -72,7 +74,16 @@
           gaming.homeModules
         ];
 
-      nixosModules =
+      nixosModules = {
+        facter-ipu6-fix = rec {
+          imports = map (module: "${inputs.facter-ipu6-fix}/nixos/modules/${module}") disabledModules;
+          disabledModules = [
+            "hardware/facter/camera/ipu6.nix"
+            "hardware/video/webcam/ipu6.nix"
+          ];
+        };
+      }
+      // (
         with inputs;
         mergeInputs backups.nixosModules [
           desktop.nixosModules
@@ -83,7 +94,8 @@
           servers.nixosModules
           shell.nixosModules
           single-user.nixosModules
-        ];
+        ]
+      );
 
       packages =
         with inputs;
