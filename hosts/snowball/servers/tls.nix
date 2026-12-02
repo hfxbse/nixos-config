@@ -9,7 +9,8 @@ in
     certs."fxbse.com" = {
       domain = "*.${domain}";
       dnsProvider = "porkbun";
-      dnsPropagationCheck = true;
+      dnsAuthoritativePropagationCheck = true;
+      dnsRecursivePropagationCheck = false;
       environmentFile = "/var/lib/secrets/porkbun/${domain}";
     };
   };
