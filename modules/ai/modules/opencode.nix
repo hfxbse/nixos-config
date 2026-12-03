@@ -31,6 +31,14 @@ in
     };
 
     server = {
+      useHostCache = lib.mkEnableOption { } // {
+        default = true;
+      };
+
+      useHostConfig = lib.mkEnableOption { } // {
+        default = true;
+      };
+
       shell = lib.mkOption {
         type = lib.types.functionTo lib.types.package;
         default = pkgs: pkgs.bashInteractive;
@@ -58,6 +66,12 @@ in
       opencode-vm-hostname = "opencode-server";
       opencode-vm-home = "/var/lib/opencode";
       opencode-vm-work-dir = "${opencode-vm-home}/project";
+
+      opencode-dir-config = ".config/opencode";
+      opencode-dir-cache = ".cache/opencode";
+      opencode-redirects-dir = ".opencode-server";
+      opencode-redirect-cache = "${opencode-redirects-dir}/cache";
+      opencode-redirect-config = "${opencode-redirects-dir}/config";
 
       opencode-server =
         (lib.nixosSystem {
@@ -158,30 +172,31 @@ in
                     guest.port = cfg.port;
                   }
                 ];
-                shares = [
-                  {
-                    proto = "9p";
-                    tag = "ro-store";
-                    source = "/nix/store";
-                    mountPoint = "/nix/.ro-store";
-                    readOnly = true;
+                shares =
+                  map (share: lib.recursiveUpdate share { proto = "9p"; }) [
+                    {
+                      tag = "ro-store";
+                      source = "/nix/store";
+                      mountPoint = "/nix/.ro-store";
+                      readOnly = true;
+                    }
+                    {
+                      tag = "project-dir";
+                      source = ".";
+                      mountPoint = opencode-vm-work-dir;
+                    }
+                  ]
+                  ++ lib.optional cfg.server.useHostCache {
+                    tag = "opencode-cache";
+                    source = opencode-redirect-cache;
+                    mountPoint = "${opencode-vm-home}/${opencode-dir-cache}";
                   }
-                  {
-                    proto = "9p";
-                    tag = "project-dir";
-                    source = ".";
-                    mountPoint = opencode-vm-work-dir;
-                  }
-                  {
-                    proto = "9p";
+                  ++ lib.optional cfg.server.useHostConfig {
                     tag = "opencode-config";
-                    # Workaround as this gets put inside a literal string
-                    # Meaning $HOME or ~ do not expand when the VM starts
-                    source = "./.config/opencode";
+                    source = opencode-redirect-config;
                     mountPoint = "/etc/opencode";
                     readOnly = true;
-                  }
-                ];
+                  };
 
                 writableStoreOverlay = "/nix/.rw-store";
               };
@@ -196,15 +211,31 @@ in
 
       function cleanup {
         echo "Stopping the OpenCode server VM..."
-        kill "$SERVER_PID"
-        wait "$SERVER_PID"
+        kill "$SERVER_PID" > /dev/null 2>&1 || true
+        wait "$SERVER_PID" || true
+        rm -r "${opencode-redirects-dir}"
         echo "OpenCode Server stopped."
       }
       trap cleanup EXIT
 
-      OPENCODE_USER_CONFIG="$(readlink -f $HOME)/.config/opencode"
-      mkdir -p "./.config/" "$OPENCODE_USER_CONFIG"
-      ln -sf "$OPENCODE_USER_CONFIG" "./.config/opencode"
+      # Workaround as this gets put inside a literal string
+      # Meaning $HOME or ~ do not expand when the VM starts
+      mkdir -p "${opencode-redirects-dir}"
+      ${lib.concatMapStrings
+        ({ source, target }: ''
+          ln -sf "$HOME/${source}" "${target}"
+        '')
+        [
+          {
+            source = opencode-dir-cache;
+            target = opencode-redirect-cache;
+          }
+          {
+            source = opencode-dir-config;
+            target = opencode-redirect-config;
+          }
+        ]
+      }
 
       echo "Starting the OpenCode server VM..."
       ${lib.getExe opencode-server} > /dev/null 2>&1 &
@@ -238,7 +269,6 @@ in
           }
         }')
 
-      echo "$GUEST_MSG"
       echo "$GUEST_MSG" | ${lib.getExe pkgs.socat} \
           -t2 - \
           UNIX-CONNECT:".${opencode-vm-hostname}.guest-agent.sock"
