@@ -1,53 +1,26 @@
-# Nix Derivations and OS configurations
+# hfxbse's collections of NixOS related stuff :)
 
-Collection of system configurations and derivations for packages not found in
-[Nixpkgs](https://search.nixos.org), accessible via a [Nix flake](https://wiki.nixos.org/wiki/Flakes).
+Monorepo NixOS flake with all sorts of stuff, meaning shell scripts, NixOS
+configurations, patched application, and the like.
 
-## Derivations
-
-### FlakeTeX
-
-A script to compile a LaTeX project via `pdflatex` provided by [TeX Live](https://tug.org/texlive/).
-
+Keeping the `README` to describe all of it would get out of sync pretty quick, so
+I instead recommend running
 ```sh
-nix run github:hfxbse/nixos-config#flaketex
+nix flake show
 ```
+inside the repository to get an overview up-to-date overview on what is available.
 
-Parameters to the script can be pass after a `--` as typical for flakes.
-Here is an example which will display the script help.
-
+This can be also done without manually cloning this repository like shown:
 ```sh
-# everything after the `--` will be passed to the script
-nix run github:hfxbse/nixos-config#flaketex -- -h
-```
-
-### Nixvim
-
-Neovim configuration on all host machines implemented using
-[NixVim](https://github.com/nix-community/nixvim).
-Can be run as a standalone program, no dependency on NixOS, though
-[Nerd Fonts](https://www.nerdfonts.com/) is needed to display icons correctly.
-
-### Quick template
-
-Wrapper around `nix flake init` to avoid having to type long URLs manually.
-
-## Templates
-
-### Baseline flake template
-
-* `.editorconfig` for `.nix` files and enforcing a new line at the end of all files.
-* GitHub Workflow to check the validity of the flake.
-* `system` helper function only using `nixpkgs.lib.genAttrs`.
-* `.gitignore` excluding build output from Nix.
-
-To utilize this template run
-
-```sh
-nix flake init -t github:hfxbse/nixos-config
+nix flake show github:hfxbse/nixos-config
 ```
 
 ## Host configurations
+
+Probably the most important part of this whole `README`, or at least the one I
+actually refer back to myself the most ;)
+
+> *How to actually install the host configurations and get secure boot working?*
 
 ### Bootstrapping desktops and laptops
 
@@ -101,15 +74,3 @@ nix flake init -t github:hfxbse/nixos-config
         --disk-encryption-keys /tmp/disk.key /tmp/disk.key \
         --extra-files hosts/<server-name>/setup-keys/
    ```
-
-### ISO
-
-Minimal live system to create a bootable ISO from with Nix flakes enabled by
-default as well as other quality of live improvements for a headless installation.
-
-A parameterized build is possible using the non-flake CLI, for example setting
-up an authorized key for an SSH connection can be accomplished via
-
-```sh
-nix-build iso.nix --argstr authorizedKey "$(cat ~/.ssh/id_rsa.pub)"
-```
