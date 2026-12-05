@@ -6,275 +6,176 @@
 }:
 let
   cfg = config.opencode;
-  hostPkgs = pkgs;
-
-  openCodePassword = "dummy";
 in
 {
   options.opencode = {
-    port = lib.mkOption {
-      type = lib.types.ints.between 1 65535;
-      default = 4096;
-    };
-
-    microvm = lib.mkOption {
-      type = lib.types.path;
-    };
-
     runScript = lib.mkOption {
       type = lib.types.package;
     };
 
-    client.package = lib.mkOption {
+    package = lib.mkOption {
       type = lib.types.package;
       default = pkgs.opencode;
-    };
-
-    server = {
-      useHostCache = lib.mkEnableOption { } // {
-        default = true;
-      };
-
-      useHostConfig = lib.mkEnableOption { } // {
-        default = true;
-      };
-
-      shell = lib.mkOption {
-        type = lib.types.functionTo lib.types.package;
-        default = pkgs: pkgs.bashInteractive;
-      };
-
-      package = lib.mkOption {
-        type = lib.types.functionTo lib.types.package;
-        default = pkgs: pkgs.opencode;
-      };
-
-      path = lib.mkOption {
-        type = lib.types.functionTo (lib.types.listOf lib.types.package);
-        default =
-          pkgs: with pkgs; [
-            git
-            curl
-            nix
-          ];
-      };
     };
   };
 
   config.opencode.runScript =
     let
-      opencode-vm-hostname = "opencode-server";
-      opencode-vm-home = "/var/lib/opencode";
-      opencode-vm-work-dir = "${opencode-vm-home}/project";
+      jq = lib.getExe pkgs.jq;
+      opencode = lib.getExe cfg.package;
+      shell-shim = pkgs.writeShellScriptBin "shell-shim" ''
+        ${lib.getExe pkgs.sandbox-runtime} --settings $SANDBOX_SHELL_SANDBOX_CONFIG -- "$USER_SHELL" "$@"
+      '';
 
-      opencode-dir-config = ".config/opencode";
-      opencode-dir-cache = ".cache/opencode";
-      opencode-redirects-dir = ".opencode-server";
-      opencode-redirect-cache = "${opencode-redirects-dir}/cache";
-      opencode-redirect-config = "${opencode-redirects-dir}/config";
+      writeJson = name: attrs: pkgs.writeText name (toString (lib.toJSON attrs));
+      baseSandboxConfig =
+        let
+          inherit (pkgs.stdenv.hostPlatform) isDarwin;
+        in
+        writeJson "srt-settings.json" {
+          filesystem = {
+            allowRead = [
+              "/bin"
+              # /etc
+              "/etc/hosts"
+              "/etc/localtime"
+              "/etc/profiles"
+              "/etc/ssl"
+              "/etc/static"
 
-      opencode-server =
-        (lib.nixosSystem {
-          system = with pkgs.stdenv.hostPlatform; if isDarwin then "aarch64-linux" else system;
-          modules = [
-            cfg.microvm
-            ({ config, pkgs, ... }: {
-              programs.git = {
-                enable = true;
-                config.safe.directory = [
-                  opencode-vm-work-dir
-                  "${opencode-vm-work-dir}/*"
-                ];
-              };
+              "/nix/store"
+              "/nix/var"
+              "/run"
+              #/usr
+              "/usr/bin"
+              "/usr/lib"
+              "/usr/libexec"
+              "/usr/sbin/"
+              "/usr/share"
+              # /var
+              "/var/db/timezone"
+              "/var/run"
+            ]
+            ++ lib.optionals isDarwin [
+              "/etc"
+              "/private/etc/hosts"
+              "/private/etc/localtime"
+              "/private/etc/profiles"
+              "/private/etc/ssl"
+              "/private/etc/static"
 
-              users.groups.opencode = { };
-              users.users = {
-                root.password = "root";
-                opencode = {
-                  isSystemUser = true;
-                  createHome = true;
-                  home = opencode-vm-home;
-                  group = "opencode";
-                  shell = cfg.server.shell pkgs;
-                };
-              };
+              "/tmp"
+              "/var"
+              "/private/var/db/timezone"
+              "/private/var/run"
+            ];
 
-              systemd.services.opencode = {
-                wantedBy = [ "multi-user.target" ];
-                path = [ (cfg.server.shell pkgs) ] ++ cfg.server.path pkgs;
-                environment.OPENCODE_PASSWORD = openCodePassword;
-                serviceConfig =
-                  let
-                    opencode = cfg.server.package pkgs;
-                    v1 = lib.versionOlder opencode.version "2.0.0";
-                  in
-                  {
-                    User = "opencode";
-                    Group = "opencode";
-                    ReadWritePaths = "/nix";
-                    Restart = "always";
-                    RestartSec = 2;
-                    StandardError = "journal+console";
-                    StandardOutput = "journal+console";
-                    StateDirectory = "opencode";
-                    WorkingDirectory = opencode-vm-work-dir;
-                    # Needed to access project files.
-                    # The VM user UID and GID does not match that of the user on the host system
-                    # Dynamically matching them seems impractical without impure evaluation of the Nix expression
-                    AmbientCapabilities = "CAP_DAC_OVERRIDE";
-                    CapabilityBoundingSet = "CAP_DAC_OVERRIDE";
-                    NoNewPrivileges = true;
+            denyRead = [ "/" ];
+            allowWrite = [ ];
+            denyWrite = [ ];
+          };
 
-                    ExecStart = " ${lib.getExe opencode} ${
-                       if v1 then "web --log-level DEBUG" else "serve --log-level debug"
-                     } --print-logs --port ${toString cfg.port} --hostname [::]";
-
-                    # Hardening
-                    PrivateTmp = true;
-                    ProtectSystem = "strict";
-                    ProtectHome = "read-only";
-                  };
-              };
-
-              networking.firewall.allowedTCPPorts = [ cfg.port ];
-              services.qemuGuest.enable = true;
-
-              networking.hostName = opencode-vm-hostname;
-              microvm = {
-                mem = 4096;
-                balloon = true;
-                deflateOnOOM = true;
-                socket = ".${config.networking.hostName}.monitor.sock";
-
-                vmHostPackages = hostPkgs;
-                hypervisor = "qemu";
-                qemu.extraArgs = [
-                  "-nographic"
-                  "-chardev"
-                  "socket,id=qga0,path=.${config.networking.hostName}.guest-agent.sock,server=on,wait=off"
-                  "-device"
-                  "virtio-serial"
-                  "-device"
-                  "virtserialport,chardev=qga0,name=org.qemu.guest_agent.0"
-                ];
-
-                interfaces = [
-                  {
-                    type = "user";
-                    id = "eth0";
-                    mac = "02:00:00:00:00:01";
-                  }
-                ];
-                forwardPorts = [
-                  {
-                    from = "host";
-                    host.port = cfg.port;
-                    guest.port = cfg.port;
-                  }
-                ];
-                shares =
-                  map (share: lib.recursiveUpdate share { proto = "9p"; }) [
-                    {
-                      tag = "ro-store";
-                      source = "/nix/store";
-                      mountPoint = "/nix/.ro-store";
-                      readOnly = true;
-                    }
-                    {
-                      tag = "project-dir";
-                      source = ".";
-                      mountPoint = opencode-vm-work-dir;
-                    }
-                  ]
-                  ++ lib.optional cfg.server.useHostCache {
-                    tag = "opencode-cache";
-                    source = opencode-redirect-cache;
-                    mountPoint = "${opencode-vm-home}/${opencode-dir-cache}";
-                  }
-                  ++ lib.optional cfg.server.useHostConfig {
-                    tag = "opencode-config";
-                    source = opencode-redirect-config;
-                    mountPoint = "/etc/opencode";
-                    readOnly = true;
-                  };
-
-                writableStoreOverlay = "/nix/.rw-store";
-              };
-
-              system.stateVersion = "26.11";
-            })
-          ];
-        }).config.microvm.declaredRunner;
+          network = {
+            allowedDomains = [ ];
+            deniedDomains = [ ];
+            allowLocalBinding = true;
+          };
+        };
     in
     pkgs.writeShellScriptBin "opencode" ''
       set -Eeuo pipefail
 
-      function cleanup {
-        echo "Stopping the OpenCode server VM..."
-        kill "$SERVER_PID" > /dev/null 2>&1 || true
-        wait "$SERVER_PID" || true
-        rm -r "${opencode-redirects-dir}"
-        echo "OpenCode Server stopped."
-      }
-      trap cleanup EXIT
-
-      # Workaround as this gets put inside a literal string
-      # Meaning $HOME or ~ do not expand when the VM starts
-      mkdir -p "${opencode-redirects-dir}"
-      ${lib.concatMapStrings
-        ({ source, target }: ''
-          ln -sf "$HOME/${source}" "${target}"
-        '')
-        [
-          {
-            source = opencode-dir-cache;
-            target = opencode-redirect-cache;
-          }
-          {
-            source = opencode-dir-config;
-            target = opencode-redirect-config;
-          }
-        ]
+      # Needs read and write permission to the `.git` directory for git to work
+      function git_root_or_pwd {
+        local root
+        root=$(git rev-parse "$@" 2>/dev/null)
+        if [ -n "$root" ]; then
+          printf '%s/.git\n' "$root"
+        else
+          printf '%s\n' "$PWD"
+        fi
       }
 
-      echo "Starting the OpenCode server VM..."
-      ${lib.getExe opencode-server} > /dev/null 2>&1 &
-      SERVER_PID="$!"
+      GIT_ROOT=$(git_root_or_pwd --show-toplevel)
+      GIT_SUB_ROOT=$(git_root_or_pwd --show-superproject-working-tree)
 
-      ${lib.getExe pkgs.curl} \
-          -sSf \
-          --max-time 2 \
-          --retry 30 \
-          --retry-connrefused \
-          --retry-delay 1 \
-          http://127.0.0.1:${toString cfg.port}/ > /dev/null
+      RW_PATHS=("$PWD" "$GIT_ROOT" "$HOME/.nix-profile")
+      if [ "$GIT_SUB_ROOT" != "$PWD" ]; then
+          RW_PATHS+=("$GIT_SUB_ROOT")
+      fi
 
-      echo "OpenCode server starting up..."
-      sleep 5
-      echo "Successfully started OpenCode server"
+      # In case of git worktrees
+      GIT_COMMON=$(git rev-parse --git-common-dir 2>/dev/null || echo "$PWD")
+      if [ "$GIT_COMMON" != "$PWD" ]; then
+          RW_PATHS+=("$GIT_COMMON"/{objects,refs,packed-refs,config,hooks,info,branches,remotes,logs,shallow,worktrees,modules,description,lost-found})
+      fi
 
-      # Redirect links containing the absolute project path on disk to the VM working directory
-      PWD_PARENT=$(dirname "$PWD")
-      GUEST_MSG=$(${lib.getExe pkgs.jq} -cn \
-        --arg pwd "$PWD" \
-        --arg pwd_parent "$PWD_PARENT" \
-        '{
-          "execute": "guest-exec",
-          "arguments": {
-            "path": "/bin/sh",
-            "arg": [
-              "-c",
-              ("mkdir -p " + ($pwd_parent | @sh) + " && ln -snf /var/lib/opencode/project " + ($pwd | @sh))
-            ]
-          }
-        }')
+      RO_PATHS=("''${RW_PATHS[@]}")
+      RO_PATHS+=("$HOME/.config/git")
+      if [ "$GIT_ROOT" != "$PWD" ]; then
+          RO_PATHS+=("$(dirname "$GIT_ROOT")")
+      fi
 
-      echo "$GUEST_MSG" | ${lib.getExe pkgs.socat} \
-          -t2 - \
-          UNIX-CONNECT:".${opencode-vm-hostname}.guest-agent.sock"
+      function json_array_push {
+        local file=$1 path=$2 mode=$3 vals updated
+        shift 3
+        vals=$(${jq} -nc --arg m "$mode" '
+            $ARGS.positional
+            | if $m == "json" then map(fromjson)
+              elif $m == "string" then .
+              else error("bad mode: \($m)") end' --args -- "$@") || return
+        updated=$(jq --arg p "$path" --argjson v "$vals" '
+            ($p | ltrimstr(".") | split(".")) as $k
+            | setpath($k; (getpath($k) // []) + $v)' "$file") || return
+        echo "$updated" > "$file"
+      }
 
-      OPENCODE_PASSWORD="${openCodePassword}" ${lib.getExe cfg.client.package} \
-          --server http://localhost:${toString cfg.port} \
-          "$@"
+      function opencode_push_permissions {
+        local file=$1 action=$2 effect=$3
+        shift 3
+        for path in "$@"; do
+          json="$(${jq} -nc --arg a "$action" --arg p "$path" --arg e "$effect" '{action: $a, resource: $p, effect: $e}')"
+          json_array_push $file ".permissions" "json" "$json"
+        done
+      }
+
+      export OPENCODE_CONFIG=$(mktemp)
+      cat ${
+        writeJson "opencode-config.json" {
+          shell = lib.getExe shell-shim;
+          permissions = [
+            {
+              action = "read";
+              resource = "/*";
+              effect = "deny";
+            }
+            {
+              action = "edit";
+              resource = "/*";
+              effect = "deny";
+            }
+            {
+              action = "external_directory";
+              resource = "/*";
+              effect = "deny";
+            }
+          ];
+        }
+      } > $OPENCODE_CONFIG
+      opencode_push_permissions $OPENCODE_CONFIG "read" "allow" "''${RO_PATHS[@]}"
+      opencode_push_permissions $OPENCODE_CONFIG "edit" "allow" "''${RW_PATHS[@]}"
+      opencode_push_permissions $OPENCODE_CONFIG "external_directory" "allow" "''${RO_PATHS[@]}"
+      cat $OPENCODE_CONFIG | ${jq}
+
+      export SANDBOX_SHELL_SANDBOX_CONFIG=$(mktemp)
+      cat "${baseSandboxConfig}" > $SANDBOX_SHELL_SANDBOX_CONFIG
+      json_array_push $SANDBOX_SHELL_SANDBOX_CONFIG ".filesystem.allowRead" "string" "''${RO_PATHS[@]}"
+      json_array_push $SANDBOX_SHELL_SANDBOX_CONFIG ".filesystem.allowWrite" "string" "''${RW_PATHS[@]}"
+
+      # Get the user's shell instead of bash used by this script
+      parent=$(ps -p "$PPID" -o comm= | sed 's/^-//')
+      export USER_SHELL="$(command -v "$parent")"
+      # Standalone required else the environment vars set by this script are ignored
+      ${opencode} --standalone "$@"
     '';
 }

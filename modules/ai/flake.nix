@@ -1,11 +1,6 @@
 {
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-unstable";
-    microvm = {
-      url = "github:microvm-nix/microvm.nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
     lightpanda = {
       url = "github:crayonnova/lightpanda-nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -37,10 +32,12 @@
           pkgs' = (
             import inputs.nixpkgs {
               inherit system;
-              overlays = [
-                inputs.lightpanda.overlays.default
-                inputs.self.overlays.sdcpp
-              ];
+              overlays =
+                with inputs;
+                builtins.attrValues self.overlays
+                ++ [
+                  inputs.lightpanda.overlays.default
+                ];
 
               config.allowUnfreePredicate =
                 pkg:
@@ -59,7 +56,6 @@
           aiConfig = aiLib.evalAiConfig {
             lib = aiLib;
             pkgs = pkgs';
-            microvm = inputs.microvm.nixosModules.microvm;
             modules = [ { config.llamaRun.package = pkgs.llama-cpp-vulkan; } ];
           };
         in
@@ -79,11 +75,22 @@
         }
       );
 
-      overlays.sdcpp =
-        final: prev:
-        ((import ./stable-diffusion-cpp.nix) final prev)
-        // {
-          inherit (inputs.self.packages.${prev.stdenv.hostPlatform.system}) sdcpp-webui;
+      overlays = {
+        # OpenCode shiting the bed the second you look at it funny, as usual
+        opencode-v2-regression-fixes = final: prev: {
+          opencode = prev.opencode.overrideAttrs (prevAttrs: {
+            patches = (prevAttrs.patches or [ ]) ++ [
+              # See https://github.com/anomalyco/opencode/pull/48858
+              ./opencode-v2-fixup.patch
+            ];
+          });
         };
+        sdcpp =
+          final: prev:
+          ((import ./stable-diffusion-cpp.nix) final prev)
+          // {
+            inherit (inputs.self.packages.${prev.stdenv.hostPlatform.system}) sdcpp-webui;
+          };
+      };
     };
 }

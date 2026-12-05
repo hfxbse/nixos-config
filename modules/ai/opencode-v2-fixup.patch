@@ -1,0 +1,19 @@
+diff --git a/packages/core/src/config/discovery.ts b/packages/core/src/config/discovery.ts
+index 6fb95315..6c11fe8a 100644
+--- a/packages/core/src/config/discovery.ts
++++ b/packages/core/src/config/discovery.ts
+@@ -150,11 +150,12 @@ export const discover = Effect.fn("ConfigDiscovery.discover")(function* (options
+         )).at(0)
+       : undefined
+
++  const file = options?.file ?? process.env.OPENCODE_CONFIG
+   return {
+     system: globalEnabled && system ? { path: system, present: yield* fs.isDir(system) } : undefined,
+     preferences,
+     global: globalEnabled ? globalDirectory : undefined,
+-    explicit: options?.file ? AbsolutePath.make(path.resolve(options.file)) : undefined,
++    explicit: file ? AbsolutePath.make(path.resolve(file)) : undefined,
+     direct: visible.filter((item) => ![".agents", ".claude", ".opencode"].includes(path.basename(item))).toReversed(),
+     project: yield* Effect.forEach(
+       visibleEntries.filter((entry) => path.basename(entry.item) === ".opencode").toReversed(),
+)
