@@ -165,7 +165,6 @@ in
       opencode_push_permissions $OPENCODE_CONFIG "read" "allow" "''${RO_PATHS[@]}"
       opencode_push_permissions $OPENCODE_CONFIG "edit" "allow" "''${RW_PATHS[@]}"
       opencode_push_permissions $OPENCODE_CONFIG "external_directory" "allow" "''${RO_PATHS[@]}"
-      cat $OPENCODE_CONFIG | ${jq}
 
       export SANDBOX_SHELL_SANDBOX_CONFIG=$(mktemp)
       cat "${baseSandboxConfig}" > $SANDBOX_SHELL_SANDBOX_CONFIG
