@@ -1,0 +1,10 @@
+~/.gradle/.tmp
+~/.gradle/caches
+~/.gradle/daemon
+~/.gradle/native
+~/.gradle/notifications
+~/.gradle/workers
+~/.gradle/wrapper
+~/.m2/repository
+
+/nix/var

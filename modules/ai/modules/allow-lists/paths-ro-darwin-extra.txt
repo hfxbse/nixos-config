@@ -1,0 +1,19 @@
+# /etc is a symlink on mac
+/etc
+/private/etc/hosts
+/private/etc/localtime
+/private/etc/profiles
+/private/etc/ssl
+/private/etc/static
+
+# /tmp is a symlink on mac
+/tmp
+
+# /var is a symlink on mac
+/var
+/private/var/db/timezone
+/private/var/run
+/private/var/select/sh
+
+/System
+/Library

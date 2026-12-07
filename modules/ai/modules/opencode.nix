@@ -21,102 +21,104 @@ in
 
   config.opencode.runScript =
     let
+      inherit (pkgs.stdenv.hostPlatform) isDarwin;
+
       jq = lib.getExe pkgs.jq;
       opencode = lib.getExe cfg.package;
       shell-shim = pkgs.writeShellScriptBin "shell-shim" ''
+        mkdir -p "${srtTmp}"
+        export JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=$FAKE_TMP $JAVA_TOOL_OPTIONS"
         ${lib.getExe pkgs.sandbox-runtime} --settings $SANDBOX_SHELL_SANDBOX_CONFIG -- "$USER_SHELL" "$@"
       '';
 
+      readAllowEntries =
+        file:
+        lib.pipe file [
+          lib.readFile
+          (lib.splitString "\n")
+          (lib.filter (line: line != "" && !(lib.hasPrefix "#" line)))
+        ];
       writeJson = name: attrs: pkgs.writeText name (toString (lib.toJSON attrs));
-      baseSandboxConfig =
-        let
-          inherit (pkgs.stdenv.hostPlatform) isDarwin;
-        in
-        writeJson "srt-settings.json" {
-          filesystem = {
-            allowRead = [
-              "/bin"
-              # /etc
-              "/etc/hosts"
-              "/etc/localtime"
-              "/etc/profiles"
-              "/etc/ssl"
-              "/etc/static"
 
-              "/nix/store"
-              "/nix/var"
-              "/run"
-              #/usr
-              "/usr/bin"
-              "/usr/lib"
-              "/usr/libexec"
-              "/usr/sbin/"
-              "/usr/share"
-              # /var
-              "/var/db/timezone"
-              "/var/run"
-            ]
-            ++ lib.optionals isDarwin [
-              "/etc"
-              "/private/etc/hosts"
-              "/private/etc/localtime"
-              "/private/etc/profiles"
-              "/private/etc/ssl"
-              "/private/etc/static"
-
-              "/tmp"
-              "/var"
-              "/private/var/db/timezone"
-              "/private/var/run"
-
-              "/System/Library"
-            ];
-
-            denyRead = [ "/" ];
-            allowWrite = [ ];
-            denyWrite = [ ];
-          };
-
-          network = {
-            allowedDomains = [ ];
-            deniedDomains = [ ];
-            allowLocalBinding = true;
-          };
+      # Hard-coded value of srt, those mfs
+      srtTmp = "/tmp/claude";
+      rwPaths = [
+        srtTmp
+      ]
+      ++ readAllowEntries ./allow-lists/paths-rw.txt
+      ++ lib.optionals isDarwin (
+        [ "/private${srtTmp}" ] ++ readAllowEntries ./allow-lists/paths-rw-darwin-extra.txt
+      );
+      baseSandboxConfig = writeJson "srt-settings.json" {
+        javaAgentJarPath = "${pkgs.sandbox-runtime}/lib/node_modules/@anthropic-ai/sandbox-runtime/vendor/srt-proxy-agent.jar";
+        filesystem = {
+          allowRead = [
+            srtTmp
+          ]
+          ++ readAllowEntries ./allow-lists/paths-ro.txt
+          ++ readAllowEntries ./allow-lists/paths-rw.txt
+          ++ lib.optionals isDarwin (
+            [ "/private${srtTmp}" ]
+            ++ readAllowEntries ./allow-lists/paths-ro-darwin-extra.txt
+            ++ readAllowEntries ./allow-lists/paths-rw-darwin-extra.txt
+          );
+          allowWrite = rwPaths;
+          denyRead = [ "/" ];
+          denyWrite = [ ];
         };
+
+        network = {
+          allowedDomains = readAllowEntries ./allow-lists/domains.txt;
+          deniedDomains = [ ];
+          allowLocalBinding = true;
+          allowUnixSockets = lib.optionals isDarwin [
+            # Required for the JVM to attach to itself
+            # Used by Mockito for example
+            "/var/folders"
+            "/private/var/folders"
+          ];
+        };
+      };
     in
     pkgs.writeShellScriptBin "opencode" ''
       set -Eeuo pipefail
+      PROJECT_DIR=$(readlink -f "$PWD")
 
       # Needs read and write permission to the `.git` directory for git to work
-      function git_root_or_pwd {
+      function git_root_or_project_dir {
         local root
         root=$(git rev-parse "$@" 2>/dev/null)
         if [ -n "$root" ]; then
-          printf '%s/.git\n' "$root"
+          printf '%s/.git\n' "$(readlink -f "$root")"
         else
-          printf '%s\n' "$PWD"
+          printf '%s\n' "$PROJECT_DIR"
         fi
       }
 
-      GIT_ROOT=$(git_root_or_pwd --show-toplevel)
-      GIT_SUB_ROOT=$(git_root_or_pwd --show-superproject-working-tree)
+      GIT_ROOT=$(git_root_or_project_dir --show-toplevel)
+      GIT_SUB_ROOT=$(git_root_or_project_dir --show-superproject-working-tree)
 
-      RW_PATHS=("$PWD" "$GIT_ROOT" "$HOME/.nix-profile")
-      if [ "$GIT_SUB_ROOT" != "$PWD" ]; then
+      RW_PATHS=("$PROJECT_DIR" "$GIT_ROOT" "$HOME/.nix-profile")
+      if [ "$GIT_SUB_ROOT" != "$PROJECT_DIR" ]; then
           RW_PATHS+=("$GIT_SUB_ROOT")
       fi
 
       # In case of git worktrees
-      GIT_COMMON=$(git rev-parse --git-common-dir 2>/dev/null || echo "$PWD")
-      if [ "$GIT_COMMON" != "$PWD" ]; then
+      GIT_COMMON="$(readlink -f "$(git rev-parse --git-common-dir 2>/dev/null || echo "$PROJECT_DIR")")"
+      if [ "$GIT_COMMON" != "$PROJECT_DIR" ]; then
           RW_PATHS+=("$GIT_COMMON"/{objects,refs,packed-refs,config,hooks,info,branches,remotes,logs,shallow,worktrees,modules,description,lost-found})
       fi
 
       RO_PATHS=("''${RW_PATHS[@]}")
       RO_PATHS+=("$HOME/.config/git")
-      if [ "$GIT_ROOT" != "$PWD" ]; then
+      if [ "$GIT_ROOT" != "$PROJECT_DIR" ]; then
           RO_PATHS+=("$(dirname "$GIT_ROOT")")
       fi
+
+      export FAKE_TMP="$(mktemp -d)"
+      real_path_fake_tmp="$(readlink -f "$FAKE_TMP")"
+      RO_PATHS+=("$FAKE_TMP" "$real_path_fake_tmp")
+      RW_PATHS+=("$FAKE_TMP" "$real_path_fake_tmp")
 
       function json_array_push {
         local file=$1 path=$2 mode=$3 vals updated
@@ -172,6 +174,15 @@ in
       cat "${baseSandboxConfig}" > $SANDBOX_SHELL_SANDBOX_CONFIG
       json_array_push $SANDBOX_SHELL_SANDBOX_CONFIG ".filesystem.allowRead" "string" "''${RO_PATHS[@]}"
       json_array_push $SANDBOX_SHELL_SANDBOX_CONFIG ".filesystem.allowWrite" "string" "''${RW_PATHS[@]}"
+
+      # Make sure the RW paths exist; they cannot be created from inside the sandbox.
+      # Creating them would write to the parent directory, which we don't want.
+      mkdir -p ${
+        lib.pipe rwPaths [
+          (map (lib.replaceStrings [ "~/" ] [ "$HOME/" ]))
+          (lib.concatMapStringsSep " " (path: ''"${path}"''))
+        ]
+      }
 
       # Get the user's shell instead of bash used by this script
       parent=$(ps -p "$PPID" -o comm= | sed 's/^-//')

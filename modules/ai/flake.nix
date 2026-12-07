@@ -60,6 +60,7 @@
           };
         in
         {
+          sandbox-runtime = pkgs'.sandbox-runtime;
           llama-cpp = aiConfig.config.llamaRun.runScript;
           opencode = aiConfig.config.opencode.runScript;
           web-mcp = aiConfig.config.web-mcp.runScript;
@@ -76,6 +77,24 @@
       );
 
       overlays = {
+        # Upstream does not build the java agent jar required for the proxy to work
+        srt-java-agent = final: prev: {
+          sandbox-runtime = prev.sandbox-runtime.overrideAttrs (prevAttrs: {
+            nativeBuildInputs = (prevAttrs.nativeBuildInputs or [ ]) ++ [
+              prev.bun
+              prev.openjdk
+            ];
+
+            buildPhase = ''
+              runHook preBuild
+
+              npm run build
+              npm run build:java-agent
+
+              runHook postBuild
+            '';
+          });
+        };
         # OpenCode shiting the bed the second you look at it funny, as usual
         opencode-v2-regression-fixes = final: prev: {
           opencode = prev.opencode.overrideAttrs (prevAttrs: {
