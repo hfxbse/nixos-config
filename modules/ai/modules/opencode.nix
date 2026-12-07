@@ -68,6 +68,8 @@ in
               "/var"
               "/private/var/db/timezone"
               "/private/var/run"
+
+              "/System/Library"
             ];
 
             denyRead = [ "/" ];
