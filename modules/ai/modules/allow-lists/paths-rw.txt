@@ -7,4 +7,6 @@
 ~/.gradle/wrapper
 ~/.m2/repository
 
+~/.npm/
+
 /nix/var
