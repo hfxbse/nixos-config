@@ -1,13 +1,13 @@
 final: prev: {
   stable-diffusion-cpp = prev.stable-diffusion-cpp.overrideAttrs (
     finalAttrs: prevAttrs: rec {
-      version = "master-956-1b0ba10";
+      version = "master-1221-9e2415c";
 
       src = prev.fetchFromGitHub {
         owner = "leejet";
         repo = "stable-diffusion.cpp";
         tag = version;
-        hash = "sha256-EADt1ViQtbwFB0PgxsTCKnbyQ7+nlQB32h9eaDYijfk=";
+        hash = "sha256-2znkgNeEzJIdlzMTsGGdOrsRNycnzqxzsl+QhHYxaSU=";
         fetchSubmodules = true;
       };
 
