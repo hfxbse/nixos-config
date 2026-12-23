@@ -34,7 +34,15 @@ rec {
     extraPackages = with pkgs; [
       intel-media-driver
       intel-vaapi-driver
+
+      mesa.opencl
+      intel-compute-runtime
+      clinfo
     ];
+  };
+
+  environment.variables = {
+    RUSTICL_ENABLE = "radeonsi";
   };
 
   user.name = "fxbse";
