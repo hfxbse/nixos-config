@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 let
@@ -17,9 +18,18 @@ in
         "steam-unwrapped"
       ];
 
+    programs.gamescope.enable = true;
     programs.steam = {
       enable = true;
       remotePlay.openFirewall = true;
+      package = pkgs.steam.override {
+        extraPkgs =
+          pkgs: with pkgs; [
+            gamescope
+            libkrb5
+            keyutils
+          ];
+      };
       dedicatedServer.openFirewall = true;
     };
 
