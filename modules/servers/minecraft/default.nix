@@ -111,7 +111,7 @@ in
               enable = true;
               package =
                 with pkgs;
-                fabricServers.fabric-26_3.override {
+                fabricServers.fabric-26_4_1.override {
                   # See https://github.com/Infinidoge/nix-minecraft/issues/211
                   jre_headless = openjdk25_headless;
                 };

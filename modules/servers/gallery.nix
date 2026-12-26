@@ -26,7 +26,7 @@ in
     };
 
     domain = lib.mkOption {
-      description = "The domain to responde to.";
+      description = "The domain to respond to.";
       type = types.str;
     };
 
@@ -58,7 +58,7 @@ in
     smtp = {
       enable =
         lib.mkEnableOption {
-          description = "use oauth rather than username+password.";
+          description = "Enable email notifications.";
         }
         // {
           default = true;
@@ -165,7 +165,7 @@ in
               StateDirectory = [ (lib.removePrefix "/var/lib/" mlDir) ];
             };
 
-            services.postgresql.package = pkgs.postgresql_16;
+            services.postgresql.package = pkgs.postgresql_19;
             services.immich = {
               inherit (cfg) accelerationDevices;
               enable = true;

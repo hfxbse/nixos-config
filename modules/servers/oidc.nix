@@ -82,12 +82,36 @@ in
 
               APP_URL = reverse-proxy.virtualHosts.${cfg.domain}.origin;
 
-              EMAIL_LOGIN_NOTIFICATION_ENABLED = true;
-              EMAIL_VERIFICATION_ENABLED = true;
+              EMAIL_VERIFICATION = "required";
               PORT = 1411;
+              SMTP_ENABLED = true;
               SMTP_FROM = "no-reply@${cfg.domain}";
               TRUST_PROXY = true;
               UI_CONFIG_DISABLED = true;
+
+              APPEARANCE = lib.toJSON {
+                layout = "sidebar";
+                signInLayout = "panel";
+                surfaces = {
+                  light = {
+                    background = "f0f0f0";
+                    sidebar = "#fafafa";
+                    surface = "#ffffff";
+                  };
+                  dark = {
+                    background = "0f0f0f";
+                    sidebar = "#1a1a1a";
+                    surface = "#242424";
+                  };
+                };
+                primary = "#ff7800";
+                font = {
+                  kind = "serif";
+                };
+                textSize = 16;
+                radius = 1.25;
+                animations = true;
+              };
             };
 
             # Cannot use LoadCredential.
@@ -99,7 +123,8 @@ in
 
       virtualisation.vmVariant = {
         containers.${containerName}.config.services.pocket-id.settings = {
-          EMAIL_VERIFICATION_ENABLED = lib.mkForce false;
+          EMAIL_VERIFICATION = lib.mkForce "disabled";
+          SMTP_ENABLED = lib.mkForce true;
         };
 
         systemd.services."dummy-secrets@pocket-id" = {

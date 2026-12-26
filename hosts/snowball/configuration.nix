@@ -16,7 +16,6 @@ rec {
   virtualisation.vmVariant.hardware.facter.reportPath = lib.mkForce ./facter-vm.json;
 
   boot = {
-    # Hardened 6.12 LTS does not boot
     kernelPackages = pkgs.linuxPackages;
     defaults.secureBoot = true;
     loader.timeout = 2;

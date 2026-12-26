@@ -58,7 +58,7 @@ in
       };
 
       containers.${containerName} = {
-        config = {
+        config = {pkgs, ...}: {
           networking.firewall.allowedTCPPorts = [ papra.environment.PORT ];
 
           users = with papra; rec {
@@ -67,6 +67,15 @@ in
           };
 
           services.papra = {
+            package = pkgs.papra.override {
+              # See https://github.com/NixOS/nixpkgs/pull/604914
+              tsx = pkgs.tsx.overrideAttrs {
+                postInstall = ''
+                  cp package.json $out/lib/tsx
+                '';
+              };
+            };
+
             enable = true;
             # Cannot use LoadCredential.
             # This gets added to the service config directly.
